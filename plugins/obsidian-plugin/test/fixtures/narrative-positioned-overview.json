@@ -1,0 +1,221 @@
+{
+  "kind": "daily-overview",
+  "title": "Daily Overview - 2026-05-15",
+  "header": "Daily Overview",
+  "subtitle": "2026-05-15 - Issue 12 PR #34 rolled back from queue to Lock+TOCTOU",
+  "nodes": [
+    {
+      "data": {
+        "id": "issue-12",
+        "label": "Issue 12\norphaned cache entries"
+      },
+      "classes": "decision active",
+      "position": {
+        "x": 600,
+        "y": 80
+      }
+    },
+    {
+      "data": {
+        "id": "pr-34",
+        "label": "PR #34"
+      },
+      "classes": "task completed",
+      "position": {
+        "x": 600,
+        "y": 190
+      }
+    },
+    {
+      "data": {
+        "id": "lock-toctou",
+        "label": "Lock + TOCTOU\nchosen"
+      },
+      "classes": "decision completed",
+      "position": {
+        "x": 350,
+        "y": 300
+      }
+    },
+    {
+      "data": {
+        "id": "atomic-filter",
+        "label": "Atomic filter\nstashed"
+      },
+      "classes": "decision blocked",
+      "position": {
+        "x": 870,
+        "y": 300
+      }
+    },
+    {
+      "data": {
+        "id": "queue",
+        "label": "Queue 2.0.0-pr\nblocked"
+      },
+      "classes": "system blocked",
+      "position": {
+        "x": 1050,
+        "y": 200
+      }
+    },
+    {
+      "data": {
+        "id": "hotfix",
+        "label": "hotfix\n2026.1-example"
+      },
+      "classes": "system completed",
+      "position": {
+        "x": 110,
+        "y": 300
+      }
+    },
+    {
+      "data": {
+        "id": "queue-stashed",
+        "label": "issue/12\nqueue-approach-stashed"
+      },
+      "classes": "system blocked",
+      "position": {
+        "x": 1050,
+        "y": 410
+      }
+    },
+    {
+      "data": {
+        "id": "event-publisher",
+        "label": "EventPublisher"
+      },
+      "classes": "system completed",
+      "position": {
+        "x": 350,
+        "y": 420
+      }
+    },
+    {
+      "data": {
+        "id": "rebased",
+        "label": "Rebased\n7 queue commits dropped"
+      },
+      "classes": "task completed",
+      "position": {
+        "x": 470,
+        "y": 530
+      }
+    },
+    {
+      "data": {
+        "id": "diag-tests",
+        "label": "Diagnostic tests port\n+ [Ignore] race test"
+      },
+      "classes": "task completed",
+      "position": {
+        "x": 700,
+        "y": 530
+      }
+    },
+    {
+      "data": {
+        "id": "tests-pass",
+        "label": "Tests pass\n120 unit + 4 integration"
+      },
+      "classes": "task completed",
+      "position": {
+        "x": 600,
+        "y": 640
+      }
+    },
+    {
+      "data": {
+        "id": "regression-monday",
+        "label": "Basic sync\nregression test (Mon)"
+      },
+      "classes": "task active",
+      "position": {
+        "x": 600,
+        "y": 750
+      }
+    }
+  ],
+  "edges": [
+    {
+      "data": {
+        "source": "issue-12",
+        "target": "pr-34",
+        "label": "fixed by"
+      }
+    },
+    {
+      "data": {
+        "source": "pr-34",
+        "target": "lock-toctou",
+        "label": "uses"
+      }
+    },
+    {
+      "data": {
+        "source": "pr-34",
+        "target": "atomic-filter",
+        "label": "rolled back from"
+      },
+      "classes": "cross-domain"
+    },
+    {
+      "data": {
+        "source": "queue",
+        "target": "atomic-filter",
+        "label": "blocks"
+      }
+    },
+    {
+      "data": {
+        "source": "hotfix",
+        "target": "lock-toctou",
+        "label": "shipped with"
+      }
+    },
+    {
+      "data": {
+        "source": "queue-stashed",
+        "target": "atomic-filter",
+        "label": "preserves"
+      },
+      "classes": "cross-domain"
+    },
+    {
+      "data": {
+        "source": "lock-toctou",
+        "target": "event-publisher",
+        "label": "lives in"
+      }
+    },
+    {
+      "data": {
+        "source": "pr-34",
+        "target": "rebased",
+        "label": "via"
+      }
+    },
+    {
+      "data": {
+        "source": "pr-34",
+        "target": "diag-tests",
+        "label": "gained"
+      }
+    },
+    {
+      "data": {
+        "source": "pr-34",
+        "target": "tests-pass",
+        "label": "validated by"
+      }
+    },
+    {
+      "data": {
+        "source": "tests-pass",
+        "target": "regression-monday",
+        "label": "still pending"
+      }
+    }
+  ]
+}
