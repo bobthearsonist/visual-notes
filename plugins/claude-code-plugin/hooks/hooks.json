@@ -1,6 +1,23 @@
 {
-  "description": "Visual Notes: conform and pin agent-written -overview.json sidecars after each write or edit.",
+  "description": "Visual Notes: conform and pin agent-written -overview.json sidecars before each write or edit, and check them afterwards.",
   "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-regenerate-visual.sh\" PreToolUse",
+            "if": "Write(*-overview.json)"
+          },
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-regenerate-visual.sh\" PreToolUse",
+            "if": "Edit(*-overview.json)"
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "matcher": "Write|Edit",
