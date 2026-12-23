@@ -40,3 +40,6 @@ pnpm-debug.log*
 
 # graphify per-repo graph artifacts (built locally, not source-controlled)
 graphify-out/
+
+# Python
+__pycache__/

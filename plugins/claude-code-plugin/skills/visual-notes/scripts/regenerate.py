@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Conform + pin agent-authored visual-notes sidecars (Engine A).
 
-Triggered by a PostToolUse hook on Write|Edit of `{basename}-overview.json`
-sidecars inside an Obsidian vault. In the dual-engine model:
+Triggered by hooks on Write|Edit of `{basename}-overview.json` sidecars inside an
+Obsidian vault. The PreToolUse run conforms the tool's input, so the sidecar is
+written once; the PostToolUse run fixes the file only if it still needs it. In
+the dual-engine model:
 
 - Engine A (agent): the agent authors a graph in the friendly/loose shape; this
   script coerces it to the visual-notes plugin's STRICT sidecar schema
@@ -12,8 +14,8 @@ sidecars inside an Obsidian vault. In the dual-engine model:
 - Engine B (plugin): driven separately via the plugin command
   `visual-daily-notes:regenerate-current-note-force` (overrides the pin).
 
-The write-back is a plain filesystem write (NOT a tool call), so it does not
-re-trigger the PostToolUse hook. The fence renders the JSON sidecar directly, so
+A PostToolUse write-back is a plain filesystem write (NOT a tool call), so it does
+not re-trigger the hooks. The fence renders the JSON sidecar directly, so
 no HTML/iframe generation is needed here anymore.
 
 Manual run: python regenerate.py /path/to/{basename}-overview.json
@@ -267,13 +269,12 @@ def conform(sidecar: dict) -> tuple[dict, list[str]]:
     return out, warnings
 
 
-def resolve_sidecar_path() -> Path | None:
-    """argv[1] wins for manual runs; otherwise read the hook event from stdin."""
-    if len(sys.argv) > 1:
-        return Path(sys.argv[1])
+def read_event() -> dict | None:
+    """The hook event from stdin, or None for a manual run without one."""
     if sys.stdin.isatty():
         return None
-    raw = sys.stdin.read().strip()
+    # Hook input is UTF-8 on every platform; text-mode stdin is not on Windows.
+    raw = sys.stdin.buffer.read().decode("utf-8").strip()
     if not raw:
         return None
     try:
@@ -281,57 +282,132 @@ def resolve_sidecar_path() -> Path | None:
     except json.JSONDecodeError as exc:
         emit(f"visual-notes conform: malformed hook input JSON: {exc}")
         return None
-    file_path = (payload.get("tool_input") or {}).get("file_path") or ""
-    return Path(file_path) if file_path else None
+    return payload if isinstance(payload, dict) else None
 
 
-def main() -> int:
-    sidecar_path = resolve_sidecar_path()
-    if sidecar_path is None:
-        return 0
-
-    # Only act on overview sidecars inside an Obsidian vault and, when the
-    # vault's plugin settings name a config file, inside a folder it lists.
+def in_scope(sidecar_path: Path) -> bool:
+    """Only overview sidecars inside an Obsidian vault and, when the vault's
+    plugin settings name a config file, inside a folder it lists."""
     if not sidecar_path.name.endswith(OVERVIEW_SUFFIX):
-        return 0
+        return False
     vault_root = vault_root_for(sidecar_path)
     if vault_root is None:
-        return 0
+        return False
     folders = load_configured_folders(vault_root)
-    if folders and not within_configured_folder(sidecar_path, folders):
-        return 0
-    if not sidecar_path.exists():
-        emit(f"visual-notes conform: sidecar not found at {sidecar_path}")
-        return 0
+    return not folders or within_configured_folder(sidecar_path, folders)
 
+
+def conform_text(text: str, name: str) -> tuple[str | None, str]:
+    """Return the conformed sidecar text (None when it can't be used) and a
+    one-line summary."""
     try:
-        sidecar = json.loads(sidecar_path.read_text(encoding="utf-8"))
+        sidecar = json.loads(text)
     except json.JSONDecodeError as exc:
-        emit(f"visual-notes conform: {sidecar_path.name} is not valid JSON: {exc}")
-        return 0
+        return None, f"visual-notes conform: {name} is not valid JSON: {exc}"
     if not isinstance(sidecar, dict):
-        emit(f"visual-notes conform: {sidecar_path.name} is not a JSON object")
-        return 0
+        return None, f"visual-notes conform: {name} is not a JSON object"
 
-    # The conformed sidecar is always written back, including on re-runs.
     conformed, warnings = conform(sidecar)
     if not conformed["nodes"]:
-        emit(f"visual-notes conform: {sidecar_path.name} has no usable nodes; left as-is")
-        return 0
-
-    sidecar_path.write_text(
-        json.dumps(conformed, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
+        return None, f"visual-notes conform: {name} has no usable nodes; left as-is"
 
     summary = (
-        f"visual-notes conform: {sidecar_path.name} pinned "
+        f"visual-notes conform: {name} pinned "
         f"({len(conformed['nodes'])} nodes, {len(conformed['edges'])} edges)"
     )
     if warnings:
         summary += " — " + "; ".join(warnings[:6])
         if len(warnings) > 6:
             summary += f"; (+{len(warnings) - 6} more)"
+    return json.dumps(conformed, indent=2, ensure_ascii=False) + "\n", summary
+
+
+def resulting_text(tool_input: dict, sidecar_path: Path) -> tuple[str, str] | None:
+    """The file's current text and its text after an Edit call, or None when the
+    edit would fail, so that the tool reports the error itself."""
+    old, new = tool_input.get("old_string"), tool_input.get("new_string")
+    if not isinstance(old, str) or not isinstance(new, str) or not old:
+        return None
+    try:
+        current = sidecar_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    replace_all = tool_input.get("replace_all") is True
+    count = current.count(old)
+    if count == 0 or (count > 1 and not replace_all):
+        return None
+    return current, current.replace(old, new)
+
+
+def rewrite_tool_input(tool_name: str, tool_input: dict) -> None:
+    """PreToolUse: conform the content before the tool writes it, so the sidecar
+    reaches the disk once. A second write right after the first can make a sync
+    client pair the first version's size with the second version's content."""
+    sidecar_path = Path(str(tool_input.get("file_path") or ""))
+    if not in_scope(sidecar_path):
+        return
+
+    if tool_name == "Write" and isinstance(tool_input.get("content"), str):
+        text = tool_input["content"]
+        conformed, summary = conform_text(text, sidecar_path.name)
+        updated = {**tool_input, "content": conformed}
+    elif tool_name == "Edit" and (edit := resulting_text(tool_input, sidecar_path)):
+        current, text = edit
+        conformed, summary = conform_text(text, sidecar_path.name)
+        updated = {
+            **tool_input,
+            "old_string": current,
+            "new_string": conformed,
+            "replace_all": False,
+        }
+    else:
+        return
+
+    # The PostToolUse run reports content that can't be conformed.
+    if conformed is None or conformed == text:
+        return
+    # No permissionDecision: the user's own permission rules still decide.
+    sys.stdout.write(json.dumps({
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "updatedInput": updated,
+            "additionalContext": f"{summary}. If this call succeeds, the file holds the "
+            "conformed content, not exactly what you sent: read it before you edit it.",
+        }
+    }))
+
+
+def conform_file(sidecar_path: Path) -> None:
+    """Conform a sidecar on disk, for manual runs and for clients or calls whose
+    input could not be rewritten first."""
+    if not in_scope(sidecar_path):
+        return
+    if not sidecar_path.exists():
+        emit(f"visual-notes conform: sidecar not found at {sidecar_path}")
+        return
+
+    text = sidecar_path.read_text(encoding="utf-8")
+    conformed, summary = conform_text(text, sidecar_path.name)
+    if conformed == text:
+        return
+    if conformed is not None:
+        sidecar_path.write_text(conformed, encoding="utf-8")
     emit(summary)
+
+
+def main() -> int:
+    # argv[1] wins for manual runs; otherwise read the hook event from stdin.
+    if len(sys.argv) > 1:
+        conform_file(Path(sys.argv[1]))
+        return 0
+    event = read_event()
+    tool_input = (event or {}).get("tool_input")
+    if not isinstance(tool_input, dict) or not tool_input.get("file_path"):
+        return 0
+    if event.get("hook_event_name") == "PreToolUse":
+        rewrite_tool_input(str(event.get("tool_name") or ""), tool_input)
+    else:
+        conform_file(Path(tool_input["file_path"]))
     return 0
 
 

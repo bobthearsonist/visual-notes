@@ -25,7 +25,7 @@ Markdown, properties) belongs to the official `obsidian:obsidian-cli` and
 `obsidian-notes`. Two local rules override the general CLI guidance:
 
 - **Put `vault=` first on every CLI call** (`obsidian vault="$VAULT" …`, where `$VAULT` is the last folder of the vault's path); anywhere else it is ignored and the command runs against whichever vault is focused.
-- **Write sidecars with your own file-write tool.** Notes go through Obsidian (see `obsidian-notes`), but the PostToolUse hook that conforms and pins a sidecar fires only on the agent's Write/Edit of `*-overview.json`. A sidecar is plain JSON that no editor tab or date-stamping plugin touches, so writing it directly is safe.
+- **Write sidecars with your own file-write tool.** Notes go through Obsidian (see `obsidian-notes`), but the hooks that conform and pin a sidecar fire only on the agent's Write/Edit of `*-overview.json`. A sidecar is plain JSON that no editor tab or date-stamping plugin touches, so writing it directly is safe.
 
 ## Quick Reference
 
@@ -49,7 +49,7 @@ default**:
 
 | Mode | Builds the graph | Invoked by | Result |
 |---|---|---|---|
-| **agent** | the AI agent, from full session context (richer) | `/obsidian-visual-summary-agent` | agent writes a loose sidecar → PostToolUse hook conforms it to the strict schema + stamps `_pinned:true` → plugin stands down → fence renders it |
+| **agent** | the AI agent, from full session context (richer) | `/obsidian-visual-summary-agent` | agent writes a loose sidecar → PreToolUse hook conforms it to the strict schema + stamps `_pinned:true` → plugin stands down → fence renders it |
 | **plugin** | the plugin's own LLM extractor | `/obsidian-visual-summary-plugin` | `obsidian open` the note, then `obsidian eval` runs `executeCommandById('visual-daily-notes:regenerate-current-note-force')` (overrides any pin; result is unpinned, plugin-owned) |
 
 `_pinned` is the per-document selector: **pinned** = agent-authored is
@@ -69,16 +69,20 @@ avoids lossy coercion.
 
 ### What the hook does (regenerate.py — you don't)
 
-After your Write of a `*-overview.json` inside the vault, the PostToolUse hook:
+When you Write or Edit a `*-overview.json` inside the vault, the PreToolUse hook:
 
 1. **Conforms** the graph to the plugin's strict schema — kebab-case node ids;
    node `classes` of `{system|task|decision} {completed|active|context|blocked}`;
    bounded `position`; edge `classes` `strong-edge`/`weak-edge` (or omitted);
    drops edges with unknown endpoints; strips unknown top-level keys.
 2. Stamps `_pinned: true`, plus `_extractedBy` (`visual-notes-agent@<ver>`) and `_schemaVersion` provenance — so a sidecar records which engine wrote it and at what version (the plugin stamps `obsidian-plugin@<ver>` on its writes).
-3. Writes the sidecar back in place (a filesystem write — does **not** re-trigger
-   the hook), idempotently.
-4. Emits a one-line summary with any coercion warnings.
+3. Hands the conformed content to your tool call, so the sidecar is written once.
+   The file can differ from what you sent: read it again before you edit it.
+4. Emits a one-line summary with any coercion warnings, only when it changed
+   something.
+
+A PostToolUse run then checks the file and rewrites it only if it still doesn't
+conform.
 
 The fence renders the JSON sidecar directly.
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# PostToolUse hook: after an agent writes or edits a `{basename}-overview.json`
-# sidecar, conform it to the Obsidian plugin's strict schema and pin it, so the
+# PreToolUse and PostToolUse hook: conform an agent's `{basename}-overview.json`
+# sidecar to the Obsidian plugin's strict schema and pin it, so the
 # ```visual-notes``` fence renders the agent's graph. The hook event JSON on
-# stdin is passed straight to regenerate.py, which reads tool_input.file_path
-# and decides whether the file is in scope.
+# stdin is passed straight to regenerate.py, which decides whether the file is in
+# scope. The first argument names the event (default: PostToolUse).
 #
 # Off switch: the plugin's `visual_notes_enabled` option (Claude Code passes it
 # as CLAUDE_PLUGIN_OPTION_VISUAL_NOTES_ENABLED). Unset means enabled, so manual
@@ -17,6 +17,10 @@ fi
 
 PYTHON_CMD="${PYTHON:-$(command -v py 2>/dev/null || command -v python3 2>/dev/null || command -v python 2>/dev/null || true)}"
 if [[ -z "${PYTHON_CMD}" ]]; then
+  # The PostToolUse run reports this once for both.
+  if [[ "${1:-PostToolUse}" == "PreToolUse" ]]; then
+    exit 0
+  fi
   printf '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"visual-notes conform: no python interpreter found on PATH"}}'
   exit 0
 fi
